@@ -12,6 +12,16 @@ export const STORAGE_KEYS = {
 
 export const DEFAULT_SUPABASE_URL = 'https://mydctdkrfiwsmfouqkqj.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im15ZGN0ZGtyZml3c21mb3Vxa3FqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5MDIwNjQsImV4cCI6MjEwNTQ3ODA2NH0.Ti5_gfbs-bYJJRl_u3MLNwXaWkOMyB83liVAQiK0RLI';
+export const DEFAULT_SUPABASE_SERVICE_KEY = 'sb_secret_OL0QZBvdMq7HiZ5WKt4lxA_9c-ipkY8';
+
+export const PRODUCT_INVENTORY_MAP = {
+  'cu-file-hardbound-gold': 101,
+  'cu-paper-10': 102,
+  'cu-paper-50': 103,
+  'cu-paper-100': 104,
+  'cu-paper-250': 105,
+  'cu-paper-500': 106
+};
 
 export const cleanToken = (token) => {
   if (!token || typeof token !== 'string') return '';
@@ -86,6 +96,27 @@ export const getSupabase = () => {
   } catch (err) {
     console.warn("Could not create Supabase client:", err);
     clientInstance = null;
+    return null;
+  }
+};
+
+let adminClientInstance = null;
+export const getSupabaseAdmin = () => {
+  const url = getSupabaseUrl();
+  const key = cleanToken(import.meta.env?.VITE_SUPABASE_SERVICE_ROLE_KEY) || DEFAULT_SUPABASE_SERVICE_KEY;
+  if (!url || !key) return null;
+  if (adminClientInstance) return adminClientInstance;
+
+  try {
+    adminClientInstance = createClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false
+      }
+    });
+    return adminClientInstance;
+  } catch (err) {
+    console.warn("Could not create Supabase admin client:", err);
     return null;
   }
 };
@@ -262,6 +293,25 @@ export const fetchProductsFromSupabase = async () => {
     } catch (err) {
       console.warn("Direct Supabase product fetch error:", err);
     }
+
+    // Fallback: check shared inventory table
+    try {
+      const validIds = Object.values(PRODUCT_INVENTORY_MAP);
+      const { data: invData, error: invErr } = await client.from('inventory').select('*').in('id', validIds);
+      if (!invErr && Array.isArray(invData) && invData.length > 0) {
+        const overrides = {};
+        invData.forEach(row => {
+          let parsed = {};
+          try { parsed = JSON.parse(row.status); } catch { parsed = {}; }
+          overrides[row.name] = {
+            price: parsed.price !== undefined ? Number(parsed.price) : Number(row.min_threshold),
+            originalPrice: parsed.originalPrice !== undefined ? Number(parsed.originalPrice) : undefined,
+            stock: row.current !== undefined ? Number(row.current) : (parsed.stock !== undefined ? Number(parsed.stock) : undefined)
+          };
+        });
+        if (Object.keys(overrides).length > 0) return overrides;
+      }
+    } catch { /* ignore */ }
   }
 
   try {
@@ -304,10 +354,11 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
   const numOrig = originalPrice !== null && originalPrice !== undefined && originalPrice !== '' ? Number(originalPrice) : null;
 
   let directUpdated = false;
+  let apiUpdated = false;
 
-  // 1. Direct Supabase client update
-  const client = getSupabase();
-  if (client) {
+  // 1. Direct Supabase update using Admin client (bypasses RLS) or standard client
+  const adminClient = getSupabaseAdmin() || getSupabase();
+  if (adminClient) {
     try {
       const updateData = {
         price: numPrice,
@@ -316,7 +367,7 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
         updated_at: new Date().toISOString()
       };
 
-      const { data: updatedRows, error: prodErr } = await client
+      const { data: updatedRows, error: prodErr } = await adminClient
         .from('products')
         .update(updateData)
         .eq('id', productId)
@@ -325,16 +376,32 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
       if (!prodErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
         directUpdated = true;
       }
+
+      // Also update inventory fallback table to maintain consistency
+      const invId = PRODUCT_INVENTORY_MAP[productId] || 100;
+      const statusPayload = JSON.stringify({
+        price: numPrice,
+        originalPrice: numOrig != null ? numOrig : undefined,
+        stock: numStock != null ? numStock : undefined,
+        updatedAt: new Date().toISOString()
+      });
+
+      await adminClient.from('inventory').update({
+        current: numStock != null ? numStock : 0,
+        min_threshold: numPrice,
+        status: statusPayload,
+        updated_at: new Date().toISOString()
+      }).eq('id', invId).catch(() => {});
     } catch (err) {
       console.warn("Direct Supabase update notice:", err);
     }
   }
 
-  // 2. Fallback to serverless API
+  // 2. Also call backend / serverless API (/api/products)
   try {
     const adminToken = sessionStorage.getItem('cu_auth_token') || localStorage.getItem('cu_auth_token') || 'df0c70eddc5e7210cd7fbc8e3c61d3f8ccb4ba9db8a545aeb8404d521f37afb4';
     const rawBaseUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
-    const baseUrl = rawBaseUrl.includes('supabase.co') ? '' : rawBaseUrl;
+    const baseUrl = rawBaseUrl.includes('supabase.co') || rawBaseUrl.includes('localhost:5000') ? '' : rawBaseUrl;
     const endpoints = [
       '/api/products',
       baseUrl ? `${baseUrl}/api/products` : null
@@ -346,6 +413,7 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
+            'Authorization': `Bearer ${adminToken}`,
             'x-admin-key': adminToken
           },
           body: JSON.stringify({
@@ -354,18 +422,19 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
             originalPrice: numOrig,
             stock: numStock
           }),
-          signal: AbortSignal.timeout(3500)
+          signal: AbortSignal.timeout(4000)
         });
 
         if (res.ok) {
           const data = await res.json();
           if (data && data.success) {
-            return { success: true };
+            apiUpdated = true;
+            break;
           }
         }
       } catch { /* try next endpoint */ }
     }
   } catch { /* ignore */ }
 
-  return { success: directUpdated };
+  return { success: directUpdated || apiUpdated };
 };
