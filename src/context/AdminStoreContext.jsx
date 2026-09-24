@@ -18,9 +18,22 @@ import {
   setRazorpaySecret,
   isRazorpayLiveConfigured
 } from '../utils/razorpay';
-import { testRazorpayConnectionApi } from '../utils/api';
 
 const AdminStoreContext = createContext(null);
+
+export const getSafeApiBaseUrl = () => {
+  try {
+    const envUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+    if (!envUrl) return '';
+    if (envUrl.includes('supabase.co')) return '';
+    if (typeof window !== 'undefined' && !window.location.hostname.includes('localhost') && envUrl.includes('localhost')) {
+      return '';
+    }
+    return envUrl;
+  } catch {
+    return '';
+  }
+};
 
 export function AdminStoreProvider({ children }) {
   // 1. Products Management
@@ -103,9 +116,8 @@ export function AdminStoreProvider({ children }) {
       localStorage.setItem('cu_store_settings', JSON.stringify(updated));
     } catch { /* ignore */ }
 
-    // Push live to Backend API
     try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
+      const baseUrl = getSafeApiBaseUrl();
       fetch(`${baseUrl}/api/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -114,7 +126,7 @@ export function AdminStoreProvider({ children }) {
     } catch { /* ignore */ }
   };
 
-  // Save Gateway Credentials (Live on Backend & Local)
+  // Save Gateway Credentials
   const updateRazorpayCredentials = async (keyId, secretKey) => {
     const cleanId = String(keyId || '').trim();
     const cleanSecret = String(secretKey || '').trim();
@@ -124,7 +136,7 @@ export function AdminStoreProvider({ children }) {
     setKeyIdState(cleanId);
     setSecretKeyState(cleanSecret);
 
-    const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
+    const baseUrl = getSafeApiBaseUrl();
     try {
       const res = await fetch(`${baseUrl}/api/gateway`, {
         method: 'POST',
@@ -134,8 +146,8 @@ export function AdminStoreProvider({ children }) {
       const data = await res.json();
       return data;
     } catch (err) {
-      console.warn('[Admin] Failed saving gateway credentials to backend:', err);
-      return { success: false, error: 'Could not connect to backend gateway API: ' + err.message };
+      console.warn('[Admin] Failed saving gateway credentials:', err);
+      return { success: false, error: 'Could not connect to gateway API: ' + err.message };
     }
   };
 
@@ -175,17 +187,19 @@ export function AdminStoreProvider({ children }) {
   const loadOrders = async () => {
     setIsOrdersLoading(true);
     try {
-      // 1. Direct Supabase Query is the Primary Cloud Database
       let fetched = await fetchOrdersFromSupabase();
 
-      // 2. Fallback to backend API only if Supabase returned null (e.g. offline)
       if (!fetched) {
-        const baseUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
-        if (baseUrl && !baseUrl.includes('localhost:5000')) {
+        const baseUrl = getSafeApiBaseUrl();
+        const endpoints = ['/api/admin/orders', baseUrl ? `${baseUrl}/api/admin/orders` : null].filter(Boolean);
+        for (const ep of endpoints) {
           try {
             const token = localStorage.getItem('cu_auth_token') || sessionStorage.getItem('cu_auth_token');
-            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-            const res = await fetch(`${baseUrl}/api/admin/orders`, {
+            const headers = {
+              'Content-Type': 'application/json',
+              ...(token ? { 'x-admin-key': token } : {})
+            };
+            const res = await fetch(ep, {
               headers,
               signal: AbortSignal.timeout(3500)
             });
@@ -193,15 +207,15 @@ export function AdminStoreProvider({ children }) {
               const data = await res.json();
               if (data.success && Array.isArray(data.orders) && data.orders.length > 0) {
                 fetched = data.orders.map(normalizeOrderFromDb).filter(Boolean);
+                break;
               }
             }
-          } catch { /* ignore */ }
+          } catch { /* try next endpoint */ }
         }
       }
 
       if (fetched && Array.isArray(fetched)) {
         setOrders(prev => {
-          // Merge fetched cloud orders with in-memory orders so newly placed orders are never lost
           const fetchedMap = new Map(fetched.map(o => [o.id, o]));
           const merged = [...fetched];
           prev.forEach(p => {
@@ -233,103 +247,40 @@ export function AdminStoreProvider({ children }) {
     }
   };
 
-  // Load Store Settings from Backend API / Supabase
+  // Load Store Settings
   const loadStoreSettings = async () => {
     try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
-      if (baseUrl && !baseUrl.includes('localhost:5000')) {
-        const res = await fetch(`${baseUrl}/api/settings`, { signal: AbortSignal.timeout(3000) });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && data.settings) {
-            setStoreSettings(prev => {
-              if (JSON.stringify(prev) !== JSON.stringify(data.settings)) {
-                try { localStorage.setItem('cu_store_settings', JSON.stringify(data.settings)); } catch { /* ignore */ }
-                return data.settings;
-              }
-              return prev;
-            });
+      const baseUrl = getSafeApiBaseUrl();
+      const endpoints = ['/api/settings', baseUrl ? `${baseUrl}/api/settings` : null].filter(Boolean);
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, { signal: AbortSignal.timeout(3000) });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && data.settings) {
+              setStoreSettings(prev => {
+                if (JSON.stringify(prev) !== JSON.stringify(data.settings)) {
+                  try { localStorage.setItem('cu_store_settings', JSON.stringify(data.settings)); } catch { /* ignore */ }
+                  return data.settings;
+                }
+                return prev;
+              });
+              break;
+            }
           }
-        }
+        } catch { /* try next endpoint */ }
       }
     } catch { /* ignore */ }
   };
 
-  // Initial Data Load & Periodic Live Sync with Supabase Cloud
+  // Initial Data Load on Mount
   useEffect(() => {
     loadProducts();
     loadOrders();
     loadStoreSettings();
-
-    const interval = setInterval(async () => {
-      // 1. Live Orders Sync from Supabase
-      try {
-        const dbOrders = await fetchOrdersFromSupabase();
-        if (dbOrders && Array.isArray(dbOrders) && dbOrders.length > 0) {
-          setOrders(prev => {
-            const dbMap = new Map(dbOrders.map(o => [o.id, o]));
-            let changed = false;
-
-            if (dbOrders.length !== prev.length) {
-              changed = true;
-            } else {
-              for (const p of prev) {
-                const latest = dbMap.get(p.id);
-                if (!latest || latest.status !== p.status || latest.deliveredAt !== p.deliveredAt || latest.assignedRunner !== p.assignedRunner) {
-                  changed = true;
-                  break;
-                }
-              }
-            }
-
-            if (changed) {
-              // Merge db orders with any in-flight local orders
-              const merged = [...dbOrders];
-              const dbIds = new Set(dbOrders.map(o => o.id));
-              prev.forEach(p => {
-                if (!dbIds.has(p.id)) merged.push(p);
-              });
-              try { localStorage.setItem('cu_orders_v5', JSON.stringify(merged)); } catch { /* ignore */ }
-              return merged;
-            }
-            return prev;
-          });
-        }
-      } catch { /* ignore */ }
-
-      // 2. Live Products Price & Stock Sync from Supabase
-      try {
-        const overrides = await fetchProductsFromSupabase();
-        if (overrides && Object.keys(overrides).length > 0) {
-          setProducts(prev => {
-            let changed = false;
-            const updated = prev.map(p => {
-              const ov = overrides[p.id];
-              if (ov && (ov.price !== p.price || ov.stock !== p.stock || ov.originalPrice !== p.originalPrice)) {
-                changed = true;
-                return {
-                  ...p,
-                  price: ov.price !== undefined ? ov.price : p.price,
-                  originalPrice: ov.originalPrice !== undefined ? ov.originalPrice : p.originalPrice,
-                  stock: ov.stock !== undefined ? ov.stock : p.stock
-                };
-              }
-              return p;
-            });
-            if (changed) {
-              try { localStorage.setItem('cu_admin_products', JSON.stringify(updated)); } catch { /* ignore */ }
-              return updated;
-            }
-            return prev;
-          });
-        }
-      } catch { /* ignore */ }
-    }, 4000);
-
-    return () => clearInterval(interval);
   }, []);
 
-  // Supabase Real-time Listeners
+  // Supabase Real-time Listeners (Single Source of Truth)
   useEffect(() => {
     const client = getSupabase();
     if (!client || !isSupabaseConfigured()) return;
@@ -418,7 +369,6 @@ export function AdminStoreProvider({ children }) {
 
     setProducts(prev => [product, ...prev]);
 
-    // Push to Supabase
     try {
       const client = getSupabase();
       if (client && isSupabaseConfigured()) {
@@ -448,7 +398,7 @@ export function AdminStoreProvider({ children }) {
     } catch { /* ignore */ }
   };
 
-  // Order Actions
+  // Order Actions (Direct Supabase Cloud Mutations)
   const updateOrderStatus = async (orderId, newStatus) => {
     setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
 
@@ -457,16 +407,6 @@ export function AdminStoreProvider({ children }) {
       if (client && isSupabaseConfigured()) {
         await client.from('orders').update({ status: newStatus }).eq('id', orderId);
       }
-    } catch { /* ignore */ }
-
-    // Also update on shared backend API
-    try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      fetch(`${baseUrl}/api/orders/${orderId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
-      }).catch(() => {});
     } catch { /* ignore */ }
   };
 
@@ -518,16 +458,6 @@ export function AdminStoreProvider({ children }) {
         }).eq('id', orderId);
       }
     } catch { /* ignore */ }
-
-    // Sync with backend Express API
-    try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      fetch(`${baseUrl}/api/orders/${orderId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(details)
-      }).catch(() => {});
-    } catch { /* ignore */ }
   };
 
   const deleteOrder = async (orderId) => {
@@ -537,14 +467,6 @@ export function AdminStoreProvider({ children }) {
       if (client && isSupabaseConfigured()) {
         await client.from('orders').delete().eq('id', orderId);
       }
-    } catch { /* ignore */ }
-
-    // Sync deletion with backend API
-    try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      fetch(`${baseUrl}/api/orders/${orderId}`, {
-        method: 'DELETE'
-      }).catch(() => {});
     } catch { /* ignore */ }
   };
 
@@ -593,14 +515,26 @@ export function AdminStoreProvider({ children }) {
 
     setOrders(prev => [manualOrder, ...prev]);
 
-    // Push to backend API
     try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      fetch(`${baseUrl}/api/orders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(manualOrder)
-      }).catch(() => {});
+      const client = getSupabase();
+      if (client && isSupabaseConfigured()) {
+        await client.from('orders').upsert({
+          id: manualOrder.id,
+          date: manualOrder.date,
+          created_at: manualOrder.createdAt,
+          customer: manualOrder.customer,
+          items: manualOrder.items,
+          subtotal: manualOrder.subtotal,
+          delivery_fee: manualOrder.deliveryFee,
+          total_amount: manualOrder.totalAmount,
+          delivery_slot: manualOrder.deliverySlot,
+          is_super_express: manualOrder.isSuperExpress,
+          status: manualOrder.status,
+          payment_method: manualOrder.paymentMethod,
+          payment_status: manualOrder.paymentStatus,
+          assigned_runner: manualOrder.assignedRunner
+        });
+      }
     } catch { /* ignore */ }
 
     return manualOrder;
@@ -609,7 +543,6 @@ export function AdminStoreProvider({ children }) {
   const resetToSampleOrders = () => {
     setOrders([]);
     try {
-      localStorage.removeItem('cu_mock_orders');
       localStorage.setItem('cu_orders_v5', JSON.stringify([]));
     } catch { /* ignore */ }
   };
