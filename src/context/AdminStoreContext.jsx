@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { INITIAL_PRODUCTS } from '../data/mockProducts';
 import { 
   getSupabase, 
+  getSupabaseAdmin,
   isSupabaseConfigured, 
   fetchOrdersFromSupabase, 
   fetchProductsFromSupabase, 
@@ -24,15 +25,11 @@ const AdminStoreContext = createContext(null);
 export const getSafeApiBaseUrl = () => {
   try {
     const envUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
-    if (!envUrl) return '';
-    if (envUrl.includes('supabase.co')) return '';
-    if (typeof window !== 'undefined' && !window.location.hostname.includes('localhost') && envUrl.includes('localhost')) {
-      return '';
+    if (envUrl && !envUrl.includes('supabase.co') && !envUrl.includes('localhost:5000')) {
+      return envUrl;
     }
-    return envUrl;
-  } catch {
-    return '';
-  }
+  } catch { /* ignore */ }
+  return 'https://cu-store.onrender.com';
 };
 
 export function AdminStoreProvider({ children }) {
@@ -420,15 +417,27 @@ export function AdminStoreProvider({ children }) {
     } catch { /* ignore */ }
   };
 
-  // Order Actions (Direct Supabase Cloud Mutations)
+  // Order Actions (Direct Supabase Cloud Mutations & Backend Sync)
   const updateOrderStatus = async (orderId, newStatus) => {
     setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
 
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
-        await client.from('orders').update({ status: newStatus }).eq('id', orderId);
+      const client = getSupabaseAdmin() || getSupabase();
+      if (client) {
+        await client.from('orders').update({
+          status: newStatus,
+          ...(newStatus === 'delivered' ? { delivered_at: new Date().toISOString() } : { delivered_at: null })
+        }).eq('id', orderId);
       }
+    } catch { /* ignore */ }
+
+    try {
+      const baseUrl = getSafeApiBaseUrl();
+      fetch(`${baseUrl}/api/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      }).catch(() => {});
     } catch { /* ignore */ }
   };
 
@@ -440,8 +449,8 @@ export function AdminStoreProvider({ children }) {
     } : o));
 
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
+      const client = getSupabaseAdmin() || getSupabase();
+      if (client) {
         await client.from('orders').update({ 
           payment_status: paymentStatus,
           status: paymentStatus === 'Paid' ? 'paid' : undefined
@@ -468,14 +477,16 @@ export function AdminStoreProvider({ children }) {
     }));
 
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
+      const client = getSupabaseAdmin() || getSupabase();
+      if (client) {
         await client.from('orders').update({
-          room: details.room,
-          hostel: details.hostel,
-          phone: details.phone,
-          runner: details.assignedRunner,
-          notes: details.notes,
+          customer: {
+            room: details.room,
+            hostel: details.hostel,
+            phone: details.phone,
+            notes: details.notes
+          },
+          assigned_runner: details.assignedRunner,
           status: details.status
         }).eq('id', orderId);
       }
@@ -485,18 +496,26 @@ export function AdminStoreProvider({ children }) {
   const deleteOrder = async (orderId) => {
     setOrders(prev => prev.filter(o => o.id !== orderId));
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
+      const client = getSupabaseAdmin() || getSupabase();
+      if (client) {
         await client.from('orders').delete().eq('id', orderId);
       }
+    } catch { /* ignore */ }
+
+    try {
+      const baseUrl = getSafeApiBaseUrl();
+      fetch(`${baseUrl}/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' }
+      }).catch(() => {});
     } catch { /* ignore */ }
   };
 
   const clearAllOrders = async () => {
     setOrders([]);
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
+      const client = getSupabaseAdmin() || getSupabase();
+      if (client) {
         await client.from('orders').delete().neq('id', 'NONE');
       }
     } catch { /* ignore */ }
