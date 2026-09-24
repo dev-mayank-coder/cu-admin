@@ -273,11 +273,33 @@ export function AdminStoreProvider({ children }) {
     } catch { /* ignore */ }
   };
 
-  // Initial Data Load on Mount
+  // Initial Data Load on Mount & Continuous Sync
   useEffect(() => {
     loadProducts();
     loadOrders();
     loadStoreSettings();
+
+    const handleSync = () => {
+      loadOrders();
+      loadProducts();
+    };
+
+    window.addEventListener('focus', handleSync);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleSync();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    // Reliable fallback poll every 8s to guarantee sync even without Postgres Realtime publication
+    const pollInterval = setInterval(handleSync, 8000);
+
+    return () => {
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(pollInterval);
+    };
   }, []);
 
   // Supabase Real-time Listeners (Single Source of Truth)

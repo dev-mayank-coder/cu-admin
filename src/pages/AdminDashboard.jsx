@@ -91,7 +91,7 @@ export default function AdminDashboard() {
   };
 
   // Orders Management State
-  const [statusTab, setStatusTab] = useState('pending'); // 'pending' | 'delivered' | 'all'
+  const [statusTab, setStatusTab] = useState('all'); // 'pending' | 'delivered' | 'all'
   const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [hostelFilter, setHostelFilter] = useState('all');
