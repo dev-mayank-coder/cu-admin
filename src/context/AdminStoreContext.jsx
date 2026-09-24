@@ -49,8 +49,28 @@ export function AdminStoreProvider({ children }) {
   const [isProductsLoading, setIsProductsLoading] = useState(true);
 
   // 2. Orders Management
-  const [orders, setOrders] = useState([]);
+  const [orders, setOrders] = useState(() => {
+    try {
+      const saved = localStorage.getItem('cu_orders_v5');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map(normalizeOrderFromDb).filter(Boolean);
+        }
+      }
+    } catch { /* ignore */ }
+    return [];
+  });
   const [isOrdersLoading, setIsOrdersLoading] = useState(true);
+
+  // Automatically keep local cache updated whenever orders change
+  useEffect(() => {
+    if (Array.isArray(orders) && orders.length > 0) {
+      try {
+        localStorage.setItem('cu_orders_v5', JSON.stringify(orders));
+      } catch { /* ignore */ }
+    }
+  }, [orders]);
 
   // 3. Storefront Announcement & Settings
   const [storeSettings, setStoreSettings] = useState(() => {
@@ -155,51 +175,55 @@ export function AdminStoreProvider({ children }) {
   const loadOrders = async () => {
     setIsOrdersLoading(true);
     try {
-      // 1. Try backend authenticated/shared endpoint first
-      const token = localStorage.getItem('cu_auth_token') || sessionStorage.getItem('cu_auth_token');
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      
-      let fetched = null;
-      try {
-        const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-        const res = await fetch(`${baseUrl}/api/admin/orders`, {
-          headers,
-          signal: AbortSignal.timeout(4000)
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.orders)) {
-            fetched = data.orders.map(normalizeOrderFromDb).filter(Boolean);
-          }
-        }
-      } catch { /* ignore */ }
+      // 1. Direct Supabase Query is the Primary Cloud Database
+      let fetched = await fetchOrdersFromSupabase();
 
-      // 2. Direct Supabase Query fallback only if backend unreachable
-      if (fetched === null) {
-        const dbOrders = await fetchOrdersFromSupabase();
-        if (Array.isArray(dbOrders)) {
-          fetched = dbOrders.filter(Boolean);
+      // 2. Fallback to backend API only if Supabase returned null (e.g. offline)
+      if (!fetched) {
+        const baseUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+        if (baseUrl && !baseUrl.includes('localhost:5000')) {
+          try {
+            const token = localStorage.getItem('cu_auth_token') || sessionStorage.getItem('cu_auth_token');
+            const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+            const res = await fetch(`${baseUrl}/api/admin/orders`, {
+              headers,
+              signal: AbortSignal.timeout(3500)
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data.success && Array.isArray(data.orders) && data.orders.length > 0) {
+                fetched = data.orders.map(normalizeOrderFromDb).filter(Boolean);
+              }
+            }
+          } catch { /* ignore */ }
         }
       }
 
       if (fetched && Array.isArray(fetched)) {
-        setOrders(fetched);
+        setOrders(prev => {
+          // Merge fetched cloud orders with in-memory orders so newly placed orders are never lost
+          const fetchedMap = new Map(fetched.map(o => [o.id, o]));
+          const merged = [...fetched];
+          prev.forEach(p => {
+            if (!fetchedMap.has(p.id)) {
+              merged.push(p);
+            }
+          });
+          try {
+            localStorage.setItem('cu_orders_v5', JSON.stringify(merged));
+          } catch { /* ignore */ }
+          return merged;
+        });
         setIsSupabaseConnected(true);
       } else {
         const saved = localStorage.getItem('cu_orders_v5');
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            if (Array.isArray(parsed)) {
+            if (Array.isArray(parsed) && parsed.length > 0) {
               setOrders(parsed.map(normalizeOrderFromDb).filter(Boolean));
-            } else {
-              setOrders([]);
             }
-          } catch {
-            setOrders([]);
-          }
-        } else {
-          setOrders([]);
+          } catch { /* ignore */ }
         }
       }
     } catch (err) {
@@ -209,80 +233,15 @@ export function AdminStoreProvider({ children }) {
     }
   };
 
-  // Load Store Settings from Backend API
+  // Load Store Settings from Backend API / Supabase
   const loadStoreSettings = async () => {
     try {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      const res = await fetch(`${baseUrl}/api/settings`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.settings) {
-          setStoreSettings(prev => {
-            if (JSON.stringify(prev) !== JSON.stringify(data.settings)) {
-              try { localStorage.setItem('cu_store_settings', JSON.stringify(data.settings)); } catch { /* ignore */ }
-              return data.settings;
-            }
-            return prev;
-          });
-        }
-      }
-    } catch { /* ignore */ }
-  };
-
-  // Initial Data Load & Periodic Live Sync with Backend
-  useEffect(() => {
-    loadProducts();
-    loadOrders();
-    loadStoreSettings();
-
-    const interval = setInterval(() => {
-      const baseUrl = (import.meta.env?.VITE_API_URL || 'http://localhost:5000').trim().replace(/\/+$/, '');
-      
-      // Sync Orders
-      fetch(`${baseUrl}/api/admin/orders`)
-        .then(r => r.json())
-        .then(data => {
-          if (data && data.success && Array.isArray(data.orders)) {
-            setOrders(data.orders.map(normalizeOrderFromDb).filter(Boolean));
-          }
-        })
-        .catch(() => {});
-
-      // Sync Products
-      fetch(`${baseUrl}/api/products`)
-        .then(r => r.json())
-        .then(data => {
-          if (data && data.success && data.products && Object.keys(data.products).length > 0) {
-            setProducts(prev => {
-              let changed = false;
-              const updated = prev.map(p => {
-                const ov = data.products[p.id];
-                if (ov && (ov.price !== p.price || ov.stock !== p.stock || ov.originalPrice !== p.originalPrice)) {
-                  changed = true;
-                  return {
-                    ...p,
-                    price: ov.price !== undefined ? ov.price : p.price,
-                    originalPrice: ov.originalPrice !== undefined ? ov.originalPrice : p.originalPrice,
-                    stock: ov.stock !== undefined ? ov.stock : p.stock
-                  };
-                }
-                return p;
-              });
-              if (changed) {
-                try { localStorage.setItem('cu_admin_products', JSON.stringify(updated)); } catch { /* ignore */ }
-                return updated;
-              }
-              return prev;
-            });
-          }
-        })
-        .catch(() => {});
-
-      // Sync Store Settings & Announcements
-      fetch(`${baseUrl}/api/settings`)
-        .then(r => r.json())
-        .then(data => {
-          if (data && data.success && data.settings) {
+      const baseUrl = (import.meta.env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+      if (baseUrl && !baseUrl.includes('localhost:5000')) {
+        const res = await fetch(`${baseUrl}/api/settings`, { signal: AbortSignal.timeout(3000) });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.settings) {
             setStoreSettings(prev => {
               if (JSON.stringify(prev) !== JSON.stringify(data.settings)) {
                 try { localStorage.setItem('cu_store_settings', JSON.stringify(data.settings)); } catch { /* ignore */ }
@@ -291,25 +250,81 @@ export function AdminStoreProvider({ children }) {
               return prev;
             });
           }
-        })
-        .catch(() => {});
+        }
+      }
+    } catch { /* ignore */ }
+  };
 
-      // Sync Gateway Credentials from Backend
-      fetch(`${baseUrl}/api/gateway`)
-        .then(r => r.json())
-        .then(data => {
-          if (data && data.success && data.keyId) {
-            setKeyIdState(prev => {
-              if (prev !== data.keyId) {
-                setRazorpayKey(data.keyId);
-                return data.keyId;
+  // Initial Data Load & Periodic Live Sync with Supabase Cloud
+  useEffect(() => {
+    loadProducts();
+    loadOrders();
+    loadStoreSettings();
+
+    const interval = setInterval(async () => {
+      // 1. Live Orders Sync from Supabase
+      try {
+        const dbOrders = await fetchOrdersFromSupabase();
+        if (dbOrders && Array.isArray(dbOrders) && dbOrders.length > 0) {
+          setOrders(prev => {
+            const dbMap = new Map(dbOrders.map(o => [o.id, o]));
+            let changed = false;
+
+            if (dbOrders.length !== prev.length) {
+              changed = true;
+            } else {
+              for (const p of prev) {
+                const latest = dbMap.get(p.id);
+                if (!latest || latest.status !== p.status || latest.deliveredAt !== p.deliveredAt || latest.assignedRunner !== p.assignedRunner) {
+                  changed = true;
+                  break;
+                }
               }
-              return prev;
+            }
+
+            if (changed) {
+              // Merge db orders with any in-flight local orders
+              const merged = [...dbOrders];
+              const dbIds = new Set(dbOrders.map(o => o.id));
+              prev.forEach(p => {
+                if (!dbIds.has(p.id)) merged.push(p);
+              });
+              try { localStorage.setItem('cu_orders_v5', JSON.stringify(merged)); } catch { /* ignore */ }
+              return merged;
+            }
+            return prev;
+          });
+        }
+      } catch { /* ignore */ }
+
+      // 2. Live Products Price & Stock Sync from Supabase
+      try {
+        const overrides = await fetchProductsFromSupabase();
+        if (overrides && Object.keys(overrides).length > 0) {
+          setProducts(prev => {
+            let changed = false;
+            const updated = prev.map(p => {
+              const ov = overrides[p.id];
+              if (ov && (ov.price !== p.price || ov.stock !== p.stock || ov.originalPrice !== p.originalPrice)) {
+                changed = true;
+                return {
+                  ...p,
+                  price: ov.price !== undefined ? ov.price : p.price,
+                  originalPrice: ov.originalPrice !== undefined ? ov.originalPrice : p.originalPrice,
+                  stock: ov.stock !== undefined ? ov.stock : p.stock
+                };
+              }
+              return p;
             });
-          }
-        })
-        .catch(() => {});
-    }, 3000);
+            if (changed) {
+              try { localStorage.setItem('cu_admin_products', JSON.stringify(updated)); } catch { /* ignore */ }
+              return updated;
+            }
+            return prev;
+          });
+        }
+      } catch { /* ignore */ }
+    }, 4000);
 
     return () => clearInterval(interval);
   }, []);
