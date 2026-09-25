@@ -20,7 +20,7 @@ export const getApiBaseUrl = () => {
  * Check backend health status
  */
 export async function checkBackendHealth() {
-  const baseUrl = getApiBaseUrl();
+  const baseUrl = getApiBaseUrl() || 'https://cu-store-mu.vercel.app';
   try {
     const res = await fetch(`${baseUrl}/api/health`, {
       method: 'GET',
@@ -42,7 +42,7 @@ export async function checkBackendHealth() {
  * If backend is unavailable, gracefully falls back to client checkout for preview
  */
 export async function createRazorpayOrderApi({ amount, items, deliverySlot, receipt, notes = {} }) {
-  const baseUrl = getApiBaseUrl();
+  const baseUrl = getApiBaseUrl() || 'https://cu-store-mu.vercel.app';
   try {
     const res = await fetch(`${baseUrl}/api/create-razorpay-order`, {
       method: 'POST',
@@ -94,7 +94,7 @@ export async function verifyRazorpayPaymentApi({
   razorpay_payment_id,
   razorpay_signature
 }) {
-  const baseUrl = getApiBaseUrl();
+  const baseUrl = getApiBaseUrl() || 'https://cu-store-mu.vercel.app';
   try {
     const res = await fetch(`${baseUrl}/api/verify-payment`, {
       method: 'POST',
@@ -133,7 +133,7 @@ export async function verifyRazorpayPaymentApi({
  * Test Razorpay connection
  */
 export async function testRazorpayConnectionApi({ keyId, keySecret }) {
-  const baseUrl = getApiBaseUrl();
+  const baseUrl = getApiBaseUrl() || 'https://cu-store-mu.vercel.app';
   try {
     const res = await fetch(`${baseUrl}/api/test-razorpay-connection`, {
       method: 'POST',

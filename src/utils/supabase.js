@@ -300,7 +300,7 @@ export const fetchProductsFromSupabase = async () => {
   }
 
   try {
-    const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store.onrender.com').trim().replace(/\/+$/, '');
+    const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store-mu.vercel.app').trim().replace(/\/+$/, '');
     const baseUrl = rawBaseUrl.includes('supabase.co') || rawBaseUrl.includes('localhost:5000') ? 'https://cu-store.onrender.com' : rawBaseUrl;
     const endpoints = [
       `${baseUrl}/api/products`,
@@ -388,7 +388,7 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
   // 2. Also call backend APIs (Render backend & Vercel serverless)
   try {
     const adminToken = sessionStorage.getItem('cu_auth_token') || localStorage.getItem('cu_auth_token') || '';
-    const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store.onrender.com').trim().replace(/\/+$/, '');
+    const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store-mu.vercel.app').trim().replace(/\/+$/, '');
     const baseUrl = rawBaseUrl.includes('supabase.co') || rawBaseUrl.includes('localhost:5000') ? 'https://cu-store.onrender.com' : rawBaseUrl;
     const endpoints = [
       `${baseUrl}/api/products/${encodeURIComponent(productId)}`,

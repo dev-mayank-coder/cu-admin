@@ -29,7 +29,7 @@ export const getSafeApiBaseUrl = () => {
       return envUrl;
     }
   } catch { /* ignore */ }
-  return 'https://cu-store.onrender.com';
+  return 'https://cu-store-mu.vercel.app';
 };
 
 export function AdminStoreProvider({ children }) {
@@ -186,7 +186,7 @@ export function AdminStoreProvider({ children }) {
     try {
       let fetched = await fetchOrdersFromSupabase();
 
-      if (!fetched) {
+      if (!fetched || fetched.length === 0) {
         const baseUrl = getSafeApiBaseUrl();
         const endpoints = ['/api/admin/orders', baseUrl ? `${baseUrl}/api/admin/orders` : null].filter(Boolean);
         for (const ep of endpoints) {
