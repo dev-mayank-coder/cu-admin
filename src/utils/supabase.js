@@ -12,7 +12,7 @@ export const STORAGE_KEYS = {
 
 export const DEFAULT_SUPABASE_URL = 'https://mydctdkrfiwsmfouqkqj.supabase.co';
 export const DEFAULT_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im15ZGN0ZGtyZml3c21mb3Vxa3FqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5MDIwNjQsImV4cCI6MjEwNTQ3ODA2NH0.Ti5_gfbs-bYJJRl_u3MLNwXaWkOMyB83liVAQiK0RLI';
-export const DEFAULT_SUPABASE_SERVICE_KEY = 'sb_secret_OL0QZBvdMq7HiZ5WKt4lxA_9c-ipkY8';
+// Service-role credentials must never be bundled into the browser build.
 
 export const PRODUCT_INVENTORY_MAP = {
   'cu-file-hardbound-gold': 101,
@@ -102,23 +102,8 @@ export const getSupabase = () => {
 
 let adminClientInstance = null;
 export const getSupabaseAdmin = () => {
-  const url = getSupabaseUrl();
-  const key = cleanToken(import.meta.env?.VITE_SUPABASE_SERVICE_ROLE_KEY) || DEFAULT_SUPABASE_SERVICE_KEY;
-  if (!url || !key) return null;
-  if (adminClientInstance) return adminClientInstance;
-
-  try {
-    adminClientInstance = createClient(url, key, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false
-      }
-    });
-    return adminClientInstance;
-  } catch (err) {
-    console.warn("Could not create Supabase admin client:", err);
-    return null;
-  }
+  // This module is shipped to the browser. Never expose a service-role key here.
+  return null;
 };
 
 export const saveSupabaseConfig = (url, anonKey) => {
@@ -402,7 +387,7 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
 
   // 2. Also call backend APIs (Render backend & Vercel serverless)
   try {
-    const adminToken = sessionStorage.getItem('cu_auth_token') || localStorage.getItem('cu_auth_token') || 'df0c70eddc5e7210cd7fbc8e3c61d3f8ccb4ba9db8a545aeb8404d521f37afb4';
+    const adminToken = sessionStorage.getItem('cu_auth_token') || localStorage.getItem('cu_auth_token') || '';
     const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store.onrender.com').trim().replace(/\/+$/, '');
     const baseUrl = rawBaseUrl.includes('supabase.co') || rawBaseUrl.includes('localhost:5000') ? 'https://cu-store.onrender.com' : rawBaseUrl;
     const endpoints = [
