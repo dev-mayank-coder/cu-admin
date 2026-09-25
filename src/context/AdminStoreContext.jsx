@@ -556,27 +556,47 @@ export function AdminStoreProvider({ children }) {
 
     setOrders(prev => [manualOrder, ...prev]);
 
+    const orderPayload = {
+      id: manualOrder.id,
+      date: manualOrder.date,
+      createdAt: manualOrder.createdAt,
+      customer: manualOrder.customer,
+      items: manualOrder.items,
+      subtotal: manualOrder.subtotal,
+      deliveryFee: manualOrder.deliveryFee,
+      totalAmount: manualOrder.totalAmount,
+      deliverySlot: manualOrder.deliverySlot,
+      isSuperExpress: manualOrder.isSuperExpress,
+      status: manualOrder.status,
+      paymentMethod: manualOrder.paymentMethod,
+      paymentStatus: manualOrder.paymentStatus,
+      assignedRunner: manualOrder.assignedRunner
+    };
+
+    // Persist through the server route so the service-role key stays off the client.
+    let persisted = false;
     try {
-      const client = getSupabase();
-      if (client && isSupabaseConfigured()) {
-        await client.from('orders').upsert({
-          id: manualOrder.id,
-          date: manualOrder.date,
-          created_at: manualOrder.createdAt,
-          customer: manualOrder.customer,
-          items: manualOrder.items,
-          subtotal: manualOrder.subtotal,
-          delivery_fee: manualOrder.deliveryFee,
-          total_amount: manualOrder.totalAmount,
-          delivery_slot: manualOrder.deliverySlot,
-          is_super_express: manualOrder.isSuperExpress,
-          status: manualOrder.status,
-          payment_method: manualOrder.paymentMethod,
-          payment_status: manualOrder.paymentStatus,
-          assigned_runner: manualOrder.assignedRunner
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(orderPayload),
+        signal: AbortSignal.timeout(5000)
+      });
+      persisted = response.ok && Boolean((await response.json()).success);
+    } catch { /* use the configured remote API or local optimistic state */ }
+
+    if (!persisted) {
+      try {
+        const baseUrl = getSafeApiBaseUrl();
+        const response = await fetch(`${baseUrl}/api/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderPayload),
+          signal: AbortSignal.timeout(5000)
         });
-      }
-    } catch { /* ignore */ }
+        persisted = response.ok;
+      } catch { /* keep the optimistic order visible */ }
+    }
 
     return manualOrder;
   };
