@@ -184,31 +184,35 @@ export function AdminStoreProvider({ children }) {
   const loadOrders = async () => {
     setIsOrdersLoading(true);
     try {
-      let fetched = await fetchOrdersFromSupabase();
-
-      if (!fetched || fetched.length === 0) {
-        const baseUrl = getSafeApiBaseUrl();
-        const endpoints = ['/api/admin/orders', baseUrl ? `${baseUrl}/api/admin/orders` : null].filter(Boolean);
-        for (const ep of endpoints) {
-          try {
-            const token = localStorage.getItem('cu_auth_token') || sessionStorage.getItem('cu_auth_token');
-            const headers = {
-              'Content-Type': 'application/json',
-              ...(token ? { 'x-admin-key': token } : {})
-            };
-            const res = await fetch(ep, {
-              headers,
-              signal: AbortSignal.timeout(3500)
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.success && Array.isArray(data.orders) && data.orders.length > 0) {
-                fetched = data.orders.map(normalizeOrderFromDb).filter(Boolean);
-                break;
-              }
+      // Use the server endpoint first: the browser Supabase client is anon-scoped
+      // and RLS can return only a partial order list for the admin dashboard.
+      let fetched = null;
+      const baseUrl = getSafeApiBaseUrl();
+      const endpoints = ['/api/admin/orders', baseUrl ? `${baseUrl}/api/admin/orders` : null].filter(Boolean);
+      for (const ep of endpoints) {
+        try {
+          const token = localStorage.getItem('cu_auth_token') || sessionStorage.getItem('cu_auth_token');
+          const headers = {
+            'Content-Type': 'application/json',
+            ...(token ? { 'x-admin-key': token } : {})
+          };
+          const res = await fetch(ep, {
+            headers,
+            signal: AbortSignal.timeout(3500)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.success && Array.isArray(data.orders)) {
+              fetched = data.orders.map(normalizeOrderFromDb).filter(Boolean);
+              break;
             }
-          } catch { /* try next endpoint */ }
-        }
+          }
+        } catch { /* try next endpoint */ }
+      }
+
+      // Preview/local fallback when the server endpoint is unavailable.
+      if (fetched === null) {
+        fetched = await fetchOrdersFromSupabase();
       }
 
       if (fetched && Array.isArray(fetched)) {
