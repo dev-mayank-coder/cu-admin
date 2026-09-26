@@ -196,8 +196,13 @@ export function AdminStoreProvider({ children }) {
             'Content-Type': 'application/json',
             ...(token ? { 'x-admin-key': token } : {})
           };
-          const res = await fetch(ep, {
-            headers,
+          const separator = ep.includes('?') ? '&' : '?';
+          const res = await fetch(`${ep}${separator}_=${Date.now()}`, {
+            cache: 'no-store',
+            headers: {
+              ...headers,
+              'Cache-Control': 'no-cache'
+            },
             signal: AbortSignal.timeout(3500)
           });
           if (res.ok) {
