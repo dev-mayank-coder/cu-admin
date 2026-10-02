@@ -45,9 +45,10 @@ export const isJwtValid = (token) => {
 export const getSupabaseUrl = () => {
   try {
     const envUrl = cleanToken(import.meta.env?.VITE_SUPABASE_URL);
-    if (envUrl && envUrl.startsWith('http')) return envUrl.replace(/\/+$/, '');
+    if (envUrl && envUrl.startsWith('http') && envUrl.includes('your-project')) return envUrl.replace(/\/+$/, '');
     const saved = cleanToken(localStorage.getItem(STORAGE_KEYS.URL));
-    if (saved && saved.startsWith('http')) return saved.replace(/\/+$/, '');
+    if (saved && saved.startsWith('http') && saved.includes('your-project')) return saved.replace(/\/+$/, '');
+    if (saved && !saved.includes('your-project')) localStorage.removeItem(STORAGE_KEYS.URL);
   } catch { /* ignore */ }
   return DEFAULT_SUPABASE_URL;
 };
@@ -57,7 +58,7 @@ export const getSupabaseAnonKey = () => {
     const envKey = cleanToken(import.meta.env?.VITE_SUPABASE_ANON_KEY);
     if (envKey && isJwtValid(envKey)) return envKey;
     const saved = cleanToken(localStorage.getItem(STORAGE_KEYS.ANON_KEY));
-    if (saved && isJwtValid(saved)) return saved;
+    if (saved && isJwtValid(saved) && saved.length > 50) return saved;
   } catch { /* ignore */ }
   return DEFAULT_SUPABASE_ANON_KEY;
 };
@@ -105,7 +106,8 @@ export const getSupabase = () => {
 let adminClientInstance = null;
 export const getSupabaseAdmin = () => {
   const url = getSupabaseUrl();
-  const key = cleanToken(import.meta.env?.VITE_SUPABASE_SERVICE_ROLE_KEY) || DEFAULT_SUPABASE_SERVICE_KEY;
+  const envKey = cleanToken(import.meta.env?.VITE_SUPABASE_SERVICE_ROLE_KEY);
+  const key = (envKey && isJwtValid(envKey)) ? envKey : DEFAULT_SUPABASE_SERVICE_KEY;
   if (!url || !key) return null;
   if (adminClientInstance) return adminClientInstance;
 
@@ -409,26 +411,29 @@ export const updateProductInSupabase = async (productId, priceOrObj, origPrice, 
           updatedAt: new Date().toISOString()
         });
 
-        await adminClient.from('inventory').upsert({
-          id: invId,
-          name: productId,
-          current: numStock != null ? numStock : 0,
-          min_threshold: numPrice,
-          status: statusPayload,
-          updated_at: new Date().toISOString()
-        }).catch(() => {});
+        try {
+          await adminClient.from('inventory').upsert({
+            id: invId,
+            name: productId,
+            current: numStock != null ? numStock : 0,
+            min_threshold: numPrice,
+            status: statusPayload,
+            updated_at: new Date().toISOString()
+          });
+        } catch { /* ignore fallback error */ }
       }
     } catch (err) {
       console.warn("Direct Supabase update notice:", err);
     }
   }
 
-  // 2. Also call backend APIs (Render backend & Vercel serverless)
+  // 2. Also call backend APIs (Vercel serverless & Render backend)
   try {
     const adminToken = sessionStorage.getItem('cu_auth_token') || localStorage.getItem('cu_auth_token') || '';
     const rawBaseUrl = (import.meta.env?.VITE_API_URL || 'https://cu-store-mu.vercel.app').trim().replace(/\/+$/, '');
     const baseUrl = rawBaseUrl.includes('supabase.co') || rawBaseUrl.includes('localhost:5000') ? 'https://cu-store.onrender.com' : rawBaseUrl;
     const endpoints = [
+      'https://cu-store-mu.vercel.app/api/products',
       `${baseUrl}/api/products/${encodeURIComponent(productId)}`,
       `${baseUrl}/api/products`,
       `/api/products/${encodeURIComponent(productId)}`,

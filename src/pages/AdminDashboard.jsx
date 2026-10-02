@@ -1400,7 +1400,11 @@ export default function AdminDashboard() {
                           <div className="mt-1 flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleToggleStock(product.id, !(product.stock > 0))}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                handleToggleStock(product.id, !(product.stock > 0));
+                              }}
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
                                 product.stock > 0
                                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
