@@ -155,19 +155,23 @@ export function AdminStoreProvider({ children }) {
       const overrides = await fetchProductsFromSupabase();
       if (overrides && Object.keys(overrides).length > 0) {
         setProducts(prev => {
-          const updated = prev.map(p => {
-            const ov = overrides[p.id];
-            if (ov) {
-              const newStk = ov.stock !== undefined ? ov.stock : p.stock;
-              return {
-                ...p,
-                price: ov.price !== undefined ? ov.price : p.price,
-                originalPrice: ov.originalPrice !== undefined ? ov.originalPrice : p.originalPrice,
-                stock: newStk,
-                previousStock: newStk > 0 ? newStk : (p.previousStock || 100)
-              };
+          const updated = INITIAL_PRODUCTS.map(canonical => {
+            const existing = prev.find(p => p.id === canonical.id);
+            const ov = overrides[canonical.id];
+            const newStk = ov?.stock !== undefined ? Number(ov.stock) : (existing?.stock ?? canonical.stock);
+            return {
+              ...canonical,
+              ...(existing || {}),
+              price: ov?.price !== undefined ? Number(ov.price) : (existing?.price ?? canonical.price),
+              originalPrice: ov?.originalPrice !== undefined ? Number(ov.originalPrice) : (existing?.originalPrice ?? canonical.originalPrice),
+              stock: newStk,
+              previousStock: newStk > 0 ? newStk : (existing?.previousStock || canonical.stock || 100)
+            };
+          });
+          prev.forEach(p => {
+            if (!updated.some(u => u.id === p.id)) {
+              updated.push(p);
             }
-            return p;
           });
           try {
             localStorage.setItem('cu_admin_products', JSON.stringify(updated));
