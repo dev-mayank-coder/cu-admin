@@ -158,11 +158,13 @@ export function AdminStoreProvider({ children }) {
           const updated = prev.map(p => {
             const ov = overrides[p.id];
             if (ov) {
+              const newStk = ov.stock !== undefined ? ov.stock : p.stock;
               return {
                 ...p,
                 price: ov.price !== undefined ? ov.price : p.price,
                 originalPrice: ov.originalPrice !== undefined ? ov.originalPrice : p.originalPrice,
-                stock: ov.stock !== undefined ? ov.stock : p.stock
+                stock: newStk,
+                previousStock: newStk > 0 ? newStk : (p.previousStock || 100)
               };
             }
             return p;
@@ -335,11 +337,13 @@ export function AdminStoreProvider({ children }) {
           const p = payload.new;
           setProducts(prev => prev.map(prod => {
             if (prod.id === p.id) {
+              const newStk = p.stock != null ? Number(p.stock) : prod.stock;
               return {
                 ...prod,
                 price: Number(p.price),
                 originalPrice: p.original_price != null ? Number(p.original_price) : prod.originalPrice,
-                stock: p.stock != null ? Number(p.stock) : prod.stock
+                stock: newStk,
+                previousStock: newStk > 0 ? newStk : (prod.previousStock || 100)
               };
             }
             return prod;
@@ -363,7 +367,14 @@ export function AdminStoreProvider({ children }) {
     setProducts(prev => {
       const updated = prev.map(p => {
         if (p.id === productId) {
-          return { ...p, price: priceNum, originalPrice: origNum, stock: stockNum };
+          const prevStk = p.stock > 0 ? p.stock : (p.previousStock || 100);
+          return { 
+            ...p, 
+            price: priceNum, 
+            originalPrice: origNum, 
+            stock: stockNum,
+            previousStock: prevStk
+          };
         }
         return p;
       });

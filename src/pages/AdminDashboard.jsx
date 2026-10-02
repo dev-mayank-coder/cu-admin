@@ -316,7 +316,7 @@ export default function AdminDashboard() {
   const handleToggleStock = async (prodId, nextInStock) => {
     const prod = products.find(p => p.id === prodId);
     if (!prod) return;
-    const newStock = nextInStock ? (prod.previousStock || (prod.stock > 0 ? prod.stock : 100)) : 0;
+    const newStock = nextInStock ? (prod.previousStock && prod.previousStock > 0 ? prod.previousStock : (prod.stock > 0 ? prod.stock : 100)) : 0;
     await updateProductPrice(prodId, prod.price, prod.originalPrice, newStock);
     showToast(`${prod.name}: ${nextInStock ? 'IN STOCK (ON)' : 'OUT OF STOCK (OFF)'}`);
   };
