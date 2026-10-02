@@ -312,6 +312,15 @@ export default function AdminDashboard() {
     showToast(`Updated price to ₹${editPrice} and stock to ${editStock}!`);
   };
 
+  // Action: 1-Click Stock Toggle (ON / OFF)
+  const handleToggleStock = async (prodId, nextInStock) => {
+    const prod = products.find(p => p.id === prodId);
+    if (!prod) return;
+    const newStock = nextInStock ? (prod.previousStock || (prod.stock > 0 ? prod.stock : 100)) : 0;
+    await updateProductPrice(prodId, prod.price, prod.originalPrice, newStock);
+    showToast(`${prod.name}: ${nextInStock ? 'IN STOCK (ON)' : 'OUT OF STOCK (OFF)'}`);
+  };
+
   // Action: Create Catalog Product
   const handleCreateProduct = async (e) => {
     e.preventDefault();
@@ -1338,13 +1347,27 @@ export default function AdminDashboard() {
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-slate-400 font-semibold mb-1">Stock Units</label>
-                            <input
-                              type="number"
-                              value={editStock}
-                              onChange={(e) => setEditStock(Number(e.target.value))}
-                              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-bold"
-                            />
+                            <label className="block text-[10px] text-slate-400 font-semibold mb-1">Stock Status</label>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditStock(editStock > 0 ? 0 : 50)}
+                                className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                  editStock > 0
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                    : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                }`}
+                              >
+                                {editStock > 0 ? 'ON (In Stock)' : 'OFF (Out)'}
+                              </button>
+                              <input
+                                type="number"
+                                value={editStock}
+                                onChange={(e) => setEditStock(Number(e.target.value))}
+                                className="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-bold"
+                                placeholder="Units"
+                              />
+                            </div>
                           </div>
                         </div>
 
@@ -1374,7 +1397,22 @@ export default function AdminDashboard() {
                               <span className="text-xs text-slate-500 line-through">₹{product.originalPrice}</span>
                             )}
                           </div>
-                          <p className="text-[10px] text-slate-400 font-medium">Stock: <strong className="text-white">{product.stock || 50} units</strong></p>
+                          <div className="mt-1 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStock(product.id, !(product.stock > 0))}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                                product.stock > 0
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
+                                  : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30'
+                              }`}
+                              title={product.stock > 0 ? "Click to set OFF (Out of Stock)" : "Click to set ON (In Stock)"}
+                            >
+                              <span className={`w-2 h-2 rounded-full ${product.stock > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}`} />
+                              <span>{product.stock > 0 ? 'In Stock (ON)' : 'Not in Stock (OFF)'}</span>
+                            </button>
+                            <span className="text-[10px] text-slate-400 font-mono">({product.stock || 0} units)</span>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2">
