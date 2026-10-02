@@ -318,7 +318,7 @@ export default function AdminDashboard() {
     if (!prod) return;
     const newStock = nextInStock ? (prod.previousStock && prod.previousStock > 0 ? prod.previousStock : (prod.stock > 0 ? prod.stock : 100)) : 0;
     await updateProductPrice(prodId, prod.price, prod.originalPrice, newStock);
-    showToast(`${prod.name}: ${nextInStock ? 'IN STOCK (ON)' : 'OUT OF STOCK (OFF)'}`);
+    showToast(`${prod.name}: ${nextInStock ? 'IN STOCK (ON)' : 'NOT AVAILABLE (OFF)'}`);
   };
 
   // Action: Create Catalog Product
@@ -1358,7 +1358,7 @@ export default function AdminDashboard() {
                                     : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
                                 }`}
                               >
-                                {editStock > 0 ? 'ON (In Stock)' : 'OFF (Out)'}
+                                {editStock > 0 ? 'ON (In Stock)' : 'OFF (Not Available)'}
                               </button>
                               <input
                                 type="number"
@@ -1406,10 +1406,10 @@ export default function AdminDashboard() {
                                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30'
                                   : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30'
                               }`}
-                              title={product.stock > 0 ? "Click to set OFF (Out of Stock)" : "Click to set ON (In Stock)"}
+                              title={product.stock > 0 ? "Click to set OFF (Not Available)" : "Click to set ON (In Stock)"}
                             >
                               <span className={`w-2 h-2 rounded-full ${product.stock > 0 ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}`} />
-                              <span>{product.stock > 0 ? 'In Stock (ON)' : 'Not in Stock (OFF)'}</span>
+                              <span>{product.stock > 0 ? 'In Stock (ON)' : 'Not Available (OFF)'}</span>
                             </button>
                             <span className="text-[10px] text-slate-400 font-mono">({product.stock || 0} units)</span>
                           </div>
