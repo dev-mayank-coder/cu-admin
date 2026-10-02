@@ -566,7 +566,7 @@ export function AdminStoreProvider({ children }) {
       status: orderData.status || "pending",
       paymentMethod: orderData.paymentMethod || "Cash on Delivery",
       paymentStatus: orderData.paymentStatus || "Paid",
-      assignedRunner: orderData.assignedRunner || (hostelName.toLowerCase().includes('zakir') ? "Himanshu (Zakir Runner)" : "Vinay (NC Runner)")
+      assignedRunner: orderData.assignedRunner || (hostelName.toLowerCase().includes('zakir') ? "Vinay (Zakir Runner)" : "Vinay (NC Runner)")
     };
 
     setOrders(prev => [manualOrder, ...prev]);

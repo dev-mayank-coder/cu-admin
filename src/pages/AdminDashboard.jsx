@@ -2115,7 +2115,7 @@ export default function AdminDashboard() {
                     onChange={e => setEditingOrder({ ...editingOrder, assignedRunner: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white outline-none focus:border-emerald-500"
                   >
-                    <option value="Himanshu (Zakir Runner)">Himanshu (Zakir Runner)</option>
+                    <option value="Vinay (Zakir Runner)">Vinay (Zakir Runner)</option>
                     <option value="Vinay (NC Runner)">Vinay (NC Runner)</option>
                     <option value="Gurpreet (KC Runner)">Gurpreet (KC Runner)</option>
                     <option value="Unassigned">Unassigned</option>
