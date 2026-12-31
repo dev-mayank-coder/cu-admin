@@ -40,12 +40,28 @@ export const PRODUCT_CATEGORIES = [
   { id: "print-service", label: "Custom Document Print", icon: "Printer" }
 ];
 
-// Student Help & Community Links
+// Student Help & Community Links (configure via environment variables)
 export const HELPLINE_NUMBERS = [
-  { phone: "0000000001", label: "Helpline 1", display: "+91 00000 00001", name: "Mayank" },
-  { phone: "0000000002", label: "Vinay (Zakir)", display: "+91 00000 00002", name: "Vinay" },
-  { phone: "0000000002", label: "Vinay (NC)", display: "+91 00000 00002", name: "Vinay" }
+  {
+    phone: import.meta.env?.VITE_HELPLINE_PRIMARY || "0000000001",
+    label: "Helpline 1",
+    display: import.meta.env?.VITE_HELPLINE_PRIMARY_DISPLAY || "+91 00000 00001",
+    name: "Store Support"
+  },
+  {
+    phone: import.meta.env?.VITE_RUNNER_ZAKIR_PHONE || "0000000002",
+    label: "Runner (Zakir)",
+    display: import.meta.env?.VITE_RUNNER_ZAKIR_DISPLAY || "+91 00000 00002",
+    name: "Zakir Runner"
+  },
+  {
+    phone: import.meta.env?.VITE_RUNNER_NC_PHONE || "0000000003",
+    label: "Runner (NC)",
+    display: import.meta.env?.VITE_RUNNER_NC_DISPLAY || "+91 00000 00003",
+    name: "NC Runner"
+  }
 ];
 
-export const WHATSAPP_COMMUNITY_LINK = "https://chat.whatsapp.com/your-community-invite";
+export const WHATSAPP_COMMUNITY_LINK =
+  import.meta.env?.VITE_WHATSAPP_COMMUNITY_LINK || "https://chat.whatsapp.com/your-community-invite";
 

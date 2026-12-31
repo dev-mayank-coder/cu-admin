@@ -3,10 +3,9 @@
  * Chandigarh University Store
  */
 
-// Precomputed SHA-256 hashes for privileged role verification (no plain-text passwords in code)
+// Optional SHA-256 hash configured via environment for offline preview (no credentials committed)
 export const ROLE_HASHES = {
-  // SHA-256 of super admin password ('change_me_admin_pass')
-  admin: "your_sha256_admin_password_hash"
+  admin: (import.meta.env?.VITE_ADMIN_PASSWORD_HASH || "").trim().toLowerCase()
 };
 
 /**

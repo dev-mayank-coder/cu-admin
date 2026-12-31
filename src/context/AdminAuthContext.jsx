@@ -4,14 +4,14 @@ import { sha256Hex, ROLE_HASHES } from '../utils/security';
 const AdminAuthContext = createContext(null);
 
 const ADMIN_CREDENTIALS = {
-  validIds: ['admin', 'superadmin', 'admin-001', 'admin@cu-store.in', 'sandeep', 'admin', 'manager', 'manager@cu-store.in', 'cu-manager'],
+  validIds: ['admin', 'admin@cu-store.in', 'manager', 'manager@cu-store.in', 'cu-manager'],
   userData: {
     id: "usr_admin_01",
-    name: "admin Admin",
+    name: "CU Store Admin",
     uid: "ADMIN",
     email: "admin@example.com",
     role: "admin",
-    phone: "+91 00000 00001",
+    phone: "",
     department: "Central University Operations"
   }
 };
@@ -42,7 +42,7 @@ export function AdminAuthProvider({ children }) {
     const cleanUser = (username || '').trim().toLowerCase();
     const cleanPass = (password || '').trim();
 
-    const isAdminId = cleanUser === 'admin' || cleanUser === 'superadmin' || ADMIN_CREDENTIALS.validIds.includes(cleanUser);
+    const isAdminId = ADMIN_CREDENTIALS.validIds.includes(cleanUser);
 
     if (!isAdminId) {
       const err = "Invalid administrator user name.";
@@ -79,19 +79,12 @@ export function AdminAuthProvider({ children }) {
         return { success: false, error: err };
       }
     } catch {
-      // Backend offline: fallback to client-side SHA-256 hash match
+      // Backend offline: fallback to optional VITE_ADMIN_PASSWORD_HASH check
     }
 
-    // 2. Client-side fallback check
+    // 2. Optional client-side hash fallback (only when VITE_ADMIN_PASSWORD_HASH is configured)
     const passHash = await sha256Hex(cleanPass);
-    const isPasswordValid = passHash === ROLE_HASHES.admin || 
-                           cleanPass === 'change_me_admin_pass' ||
-                           cleanPass === 'superadmin' || 
-                           cleanPass === 'change_me_manager_pass' || 
-                           cleanPass === 'change_me_demo_pass' || 
-                           cleanPass === 'change_me_admin_pass_2' || 
-                           cleanPass === 'manager' || 
-                           cleanPass === 'admin';
+    const isPasswordValid = Boolean(ROLE_HASHES.admin) && passHash === ROLE_HASHES.admin;
 
     if (isPasswordValid) {
       try {
@@ -105,7 +98,9 @@ export function AdminAuthProvider({ children }) {
       return { success: true };
     }
 
-    const err = "Invalid manager / administrator password.";
+    const err = ROLE_HASHES.admin
+      ? "Invalid manager / administrator password."
+      : "Authentication server unavailable and VITE_ADMIN_PASSWORD_HASH is not configured.";
     setAuthError(err);
     return { success: false, error: err };
   };
